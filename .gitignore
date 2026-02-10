@@ -1,0 +1,69 @@
+# ============================================
+# .gitignore pour projet R / R Markdown
+# Données fictives INCLUSES dans le versioning
+# ============================================
+
+# Fichiers R / RStudio
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+*.Rproj
+
+# Fichiers temporaires R Markdown
+*.knit.md
+*.utf8.md
+*_cache/
+*_files/
+
+# Outputs PDF/HTML générés (à décommenter si vous voulez les versionner)
+# outputs/*.pdf
+# outputs/*.html
+
+# Graphiques générés (si vous en générez)
+outputs/*.png
+outputs/*.jpg
+
+# Fichiers système
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Dossiers temporaires
+tmp/
+temp/
+
+# Fichiers LaTeX temporaires (génération PDF)
+*.aux
+*.log
+*.out
+*.toc
+*.lot
+*.lof
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+
+# Fichiers IDE
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# Environnements Python (si utilisés)
+venv/
+env/
+__pycache__/
+*.pyc
+
+# Fichiers de backup
+*~
+*.bak
+*.swp
+*.swo
+
+# Fichiers de logs
+*.log
+
+# Fichiers temporaires Mac
+.Rapp.history

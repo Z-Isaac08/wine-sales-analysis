@@ -1,0 +1,246 @@
+---
+title: 'M1 CSIA : STATISTIQUE, R & PYTHON'
+author: "TIA Boh Djemila & N'CHO Sem Isaac"
+date: "`r format(Sys.time(), '%d %B, %Y')`"
+output:
+  pdf_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    highlight: tango
+    fig_caption: true
+---
+
+# ÉTAPE 1: IMPORT ET AUDIT DES DONNÉES
+
+```{r}
+# --- Installation si nécessaire ---
+# install.packages("tidyverse")
+# install.packages("readxl")
+
+# Chargement des librairies
+library(tidyverse) # Inclut dplyr, ggplot2, tidyr, etc.
+library(readxl)    # Pour lire les fichiers Excel
+
+erp <- read_excel("erp.xlsx")
+liaison <- read_excel("liaison.xlsx")
+web <- read_excel("web.xlsx")
+```
+
+# ETAPE2 : FUSION DES DONNEES
+
+```{r}
+# Jointure liaison + erp
+data_temp <- merge(liaison, erp, by = "product_id", all.x = TRUE)
+
+# Jointure avec web
+data_final <- merge(data_temp, web, 
+                       by.x = "id_web", 
+                       by.y = "sku", 
+                       all.x = TRUE)
+
+cat("Données fusionnées:", nrow(data_final), "lignes\n")
+```
+# ÉTAPE 3 : ANALYSE DU CHIFFRE D'AFFAIRES (CA)
+
+```{r}
+data_final$CA_produit <- data_final$price * data_final$total_sales
+
+# CA total
+CA_total <- sum(data_final$CA_produit, na.rm = TRUE)
+cat("\nChiffre d'affaires total:", round(CA_total, 2), "FCFA\n")
+
+# Top 10 CA
+data_final_sorted <- data_final[order(-data_final$CA_produit), ]
+top_10_CA <- head(data_final_sorted[, c("product_id", "post_title", "price", "total_sales", "CA_produit")], 10)
+print(top_10_CA)
+```
+# ÉTAPE 4 : DÉTECTION DES OUTLIERS (VALEURS ABERRANTES)
+
+## Méthode Statistique : Z-Score et Interquartiles (IQR)
+
+```{r}
+# Méthode 1 : Z-score
+mean_price <- mean(data_final$price, na.rm = TRUE)
+sd_price <- sd(data_final$price, na.rm = TRUE)
+
+data_final$z_score <- (data_final$price - mean_price) / sd_price
+data_final$outlier_zscore <- abs(data_final$z_score) > 2
+
+cat("\nOutliers détectés (Z-score > 2):", 
+    sum(data_final$outlier_zscore, na.rm = TRUE), "\n")
+
+# Méthode 2 : IQR (Interquartiles)
+Q1 <- quantile(data_final$price, 0.25, na.rm = TRUE)
+Q3 <- quantile(data_final$price, 0.75, na.rm = TRUE)
+IQR_val <- Q3 - Q1
+
+data_final$outlier_iqr <- data_final$price < (Q1 - 1.5 * IQR_val) | 
+                              data_final$price > (Q3 + 1.5 * IQR_val)
+
+cat("Outliers détectés (IQR):", 
+    sum(data_final$outlier_iqr, na.rm = TRUE), "\n")
+```
+# Méthode Graphique : Boxplot et Scatter plot
+
+```{r}
+# Graphique 1 : Nuage de points avec outliers colorés
+data_final$index <- seq_len(nrow(data_final))
+
+ggplot(data_final, aes(x = index, 
+                          y = price,
+                          color = outlier_iqr)) +
+  geom_point(alpha = 0.6) +
+  scale_color_manual(values = c("FALSE" = "blue", "TRUE" = "red")) +
+  labs(title = "Détection des outliers - Prix des vins",
+       x = "Index", y = "Prix unitaire (FCFA)") +
+  theme_minimal()
+
+# Graphique 2 : Boxplot
+ggplot(data_final, aes(y = price)) +
+  geom_boxplot(fill = "lightblue") +
+  labs(title = "Distribution des prix - Boxplot",
+       y = "Prix unitaire (FCFA)") +
+  theme_minimal()
+```
+
+# Statistiques descriptive
+
+```{r}
+cat("\n=== STATISTIQUES DESCRIPTIVES ===\n")
+cat("Prix minimum:", min(data_final$price, na.rm = TRUE), "FCFA\n")
+cat("Prix maximum:", max(data_final$price, na.rm = TRUE), "FCFA\n")
+cat("Prix moyen:", round(mean(data_final$price, na.rm = TRUE), 2), "FCFA\n")
+cat("Prix médian:", median(data_final$price, na.rm = TRUE), "FCFA\n")
+cat("Écart-type:", round(sd(data_final$price, na.rm = TRUE), 2), "FCFA\n")
+cat("Q1:", Q1, "FCFA\n")
+cat("Q3:", Q3, "FCFA\n")
+cat("IQR:", IQR_val, "FCFA\n")
+```
+# ÉTAPE 5 : RÉGRESSION LINÉAIRE
+
+```{r}
+# --- ÉTAPE 5 : RÉGRESSION LINÉAIRE ---
+
+# Chargement de la librairie pour le split (ou utilisation de base R)
+set.seed(42) # Pour la reproductibilité
+
+# 1. Sélection des variables quantitatives
+# On prédit le prix en fonction des ventes et du stock
+data_ml <- data_final %>%
+  select(price, total_sales, stock_quantity) %>%
+  drop_na() # Sécurité
+
+# 2. Séparation Jeu d'entraînement (80%) et Jeu de test (20%)
+index <- sample(1:nrow(data_ml), 0.8 * nrow(data_ml))
+train_set <- data_ml[index, ]
+test_set  <- data_ml[-index, ]
+
+# 3. Entraînement du modèle (équivalent de model.fit dans sklearn)
+modele_lin <- lm(price ~ total_sales + stock_quantity, data = train_set)
+
+# 4. Prédictions
+pred_train <- predict(modele_lin, train_set)
+pred_test  <- predict(modele_lin, test_set)
+
+# 5. Calcul du R2 (Métrique de performance)
+# Fonction pour calculer le R2
+calc_r2 <- function(actual, predicted) {
+  1 - (sum((actual - predicted)^2) / sum((actual - mean(actual))^2))
+}
+
+r2_train <- calc_r2(train_set$price, pred_train)
+r2_test  <- calc_r2(test_set$price, pred_test)
+
+cat("\n=== RÉSULTATS RÉGRESSION LINÉAIRE ===\n")
+cat("R2 sur le jeu d'entraînement :", round(r2_train, 4), "\n")
+cat("R2 sur le jeu de test :", round(r2_test, 4), "\n")
+
+# Interprétation des coefficients
+summary(modele_lin)
+```
+# BONUS 1 : Construction des profils de vins (Clustering K-means)
+
+```{r}
+# --- BONUS 1 : CLUSTERING K-MEANS ---
+library(factoextra)
+
+# 1. Sélection et préparation des données
+data_km1 <- data_final %>%
+  select(price, total_sales, stock_quantity) %>%
+  drop_na()
+
+# 2. Standardisation des données (Z-score normalization)
+data_scaled1 <- scale(data_km1)
+
+# 3. Application de l'algorithme K-means (k = 3 par défaut)
+set.seed(42) # Pour la reproductibilité
+km_3clusters <- kmeans(data_scaled1, centers = 3, nstart = 25)
+
+# 4. Visualisation des groupes
+fviz_cluster(km_3clusters, data = data_scaled1,
+             main = "Représentation graphique des 3 profils de vins",
+             geom = "point", ellipse.type = "norm")
+
+# 5. Description des clusters obtenus
+data_final_clustered <- data_final %>%
+  # On ne garde que les lignes sans NA sur les variables du cluster
+  drop_na(price, total_sales, stock_quantity)
+
+# 2. On ajoute maintenant le cluster (la taille est désormais identique : 1610)
+data_final_clustered$cluster <- as.factor(km_3clusters$cluster)
+
+# 3. Vérification de la structure
+cat("Nombre de lignes dans le tableau final :", nrow(data_final_clustered), "\n")
+cat("Nombre d'étiquettes de clusters :", length(km_3clusters$cluster), "\n")
+
+# 4. Maintenant tu peux faire ton bilan
+bilan_clusters <- data_final_clustered %>%
+  group_by(cluster) %>%
+  summarise(
+    nb_produits = n(),
+    prix_moyen = round(mean(price), 2),
+    ventes_moyennes = round(mean(total_sales), 2),
+    stock_moyen = round(mean(stock_quantity), 2)
+  )
+
+print(bilan_clusters)
+```
+
+# BONUS 2 : Optimisation du nombre de clusters
+
+```{r}
+# --- BONUS 2 : CHOIX DU NOMBRE OPTIMAL ---
+
+# 1. Méthode du Coude (WSS : Within-cluster Sum of Square)
+fviz_nbclust(data_scaled1, kmeans, method = "wss") +
+  geom_vline(xintercept = 3, linetype = 2, color = "red") +
+  labs(subtitle = "Le 'coude' indique souvent le k optimal")
+
+# 2. Méthode de la Silhouette
+fviz_nbclust(data_scaled1, kmeans, method = "silhouette") +
+  labs(subtitle = "Le pic indique le meilleur découpage")
+
+# 3. Calcul du R2 pour différents k (Optionnel mais demandé)
+# On calcule le ratio (BSS / TSS) : Between sum of squares / Total sum of squares
+results_r2 <- sapply(2:6, function(k){
+  km <- kmeans(data_scaled1, centers = k, nstart = 25)
+  return(km$betweenss / km$totss)
+})
+
+cat("R2 pour k=2 à 6 :", round(results_r2, 3))
+
+# 4. Conclusion : Application avec le k final optimal
+# Si k=3 est confirmé par les tests :
+final_km <- kmeans(data_scaled1, centers = 3, nstart = 25)
+
+# Visualisation finale avec labels
+fviz_cluster(final_km, data = data_scaled1,
+             main = "Segmentation Optimisée finale",
+             ggtheme = theme_minimal())
+```
+
+
+
+
+
